@@ -18,7 +18,7 @@ me.kind = kind; me.name = localStorage.getItem('vault.name') || NAMES[kind];
 let cert = await kv('get', 'cert'); if (!cert || cert.expires < Date.now() + 864e5) { cert = await RTCPeerConnection.generateCertificate({ name: 'ECDSA', namedCurve: 'P-256', expires: 300 * 864e5 }); try { await kv('put', cert, 'cert'); } catch { /* this browser cannot keep it: no one-scan return */ } }
 let peers = await kv('get', 'peers') || [], hist = await kv('get', 'hist') || [], log = await kv('get', 'log') || [];
 // where the phone page is online; Settings can change it or empty it
-const PAGE = 'https://krisom396.github.io/webpapr-vault/';
+const PAGE = 'https://krisom396.github.io/webpapr-vault/s/';
 const set = { get strict() { return localStorage.getItem('vault.strict') === '1'; }, get page() { return localStorage.getItem('vault.page') ?? (EXT ? PAGE : ''); }, get hist() { return localStorage.getItem('vault.hist') !== '0'; } };
 const jot = (t) => { log = [{ at: Date.now(), t }, ...log].slice(0, 200); kv('put', log, 'log'); };
 const say = (t) => { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(say.t); say.t = setTimeout(() => e.classList.remove('on'), 4200); };
@@ -35,7 +35,7 @@ function show(s, other) { if (scene.dataset.s !== s) { scene.dataset.s = s; WD.p
 let line = null, inv = null, cam = null, wantSend = [], old = [], wake = null, ticker = 0;
 const put = (...k) => { clearInterval(ticker); stopCam(); app.replaceChildren(...k.flat().filter(Boolean)); };
 const leave = () => { inv?.cancel(); inv = null; };
-const why = (e) => ({ late: 'The three minutes are over. Make a new code.', cancelled: '', lost: 'The connection was cut.' })[e] ?? e;
+const why = (e) => ({ nofind: 'The two devices could not find each other on the network.', late: 'The three minutes are over. Make a new code.', cancelled: '', lost: 'The connection was cut.' })[e] ?? e;
 function qr(str) { let q; for (const l of ['M', 'L']) try { q = window.qrcode(0, l); q.addData(str, 'Byte'); q.make(); break; } catch { q = null; } const n = q.getModuleCount(), c = h('canvas', { width: (n + 4) * 8, height: (n + 4) * 8 }), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = '#120A33'; for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (q.isDark(r, k)) x.fillRect((k + 2) * 8, (r + 2) * 8, 8, 8); return h('div', { className: 'qr', role: 'img', ariaLabel: 'A code for the other device to scan' }, c); }
 function clock(until) { const i = h('i'), t = h('div', { className: 'time' }, i), f = () => { i.style.transform = `scaleX(${Math.max(0, (until - Date.now()) / LIFE)})`; }; f(); ticker = setInterval(f, 500); return t; }
 const copy = (s) => btn('Copy the code', async () => { await navigator.clipboard.writeText(s); say('Copied. Send it only to the person you trust.'); });
@@ -52,26 +52,27 @@ function reader(want, got, label) {
 }
 
 // ---- first screen
-function home(note) {
+const HELP = () => h('ul', { style: 'text-align:left;margin:10px 0 0;padding-left:20px' }, ['Both on the same Wi-Fi name. Not a guest Wi-Fi, and no mobile data on the phone.', 'VPN and iCloud Private Relay off on both.', 'On a Mac: System Settings, Privacy & Security, Local Network, switch on for Google Chrome. Then restart Chrome.', 'On an iPhone, if you use Chrome there: Settings, Apps, Chrome, Local Network on.', 'In the router: AP isolation or client isolation off. It keeps devices apart.', 'To check: make a hotspot on the phone, let the computer join it, and try again.'].map((t) => h('li', {}, t)));
+function home(note, help) {
   leave(); line = null; show('home'); wake?.release?.(); wake = null; const ready = wantSend.length + old.length;
   put(h('h1', {}, ready ? `${ready} ${ready === 1 ? 'file is' : 'files are'} ready to go.` : 'Straight from one device to the other.'), h('p', { className: 'lead' }, 'Phone, Mac or Windows, on the same Wi-Fi. Up to 10 GB for each file. No account, and no server ever holds your file.'),
-    note ? h('div', { className: 'note p' }, h('p', {}, note)) : '', set.strict ? h('div', { className: 'note g' }, h('p', {}, 'Lockdown is on. Codes are read with the camera only, and the numbers are checked every time.')) : '',
+    note ? h('div', { className: 'note p' }, h('p', {}, note), help ? HELP() : '') : '', set.strict ? h('div', { className: 'note g' }, h('p', {}, 'Lockdown is on. Codes are read with the camera only, and the numbers are checked every time.')) : '',
     h('div', { className: 'row c' }, btn('Connect a device', () => ask(), 'pri big'), btn('Read a code', read, 'big')), phone ? h('div', { className: 'note', style: 'margin-top:18px' }, h('p', {}, 'On the computer: open Vault, press Connect a device, and point the camera of this phone at the code.')) : h('p', { className: 'mid', style: 'margin-top:14px' }, 'You can drop files here first. They wait until you are connected.'),
     peers.length ? h('div', { style: 'margin-top:26px' }, h('h2', {}, 'Devices you know'), h('div', { className: 'devs' }, peers.map((p) => h('div', { className: 'd' }, h('div', {}, h('b', {}, p.name), h('small', {}, new Date(p.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }))), p.fp ? btn('Connect', () => ask(p)) : '')))) : '', waiting());
 }
 function waiting() { const l = keepList(); return l.length ? h('div', { style: 'margin-top:26px' }, h('h2', {}, 'Arrived, still inside this browser'), h('div', { className: 'files' }, l.map((n) => h('div', { className: 'f in kp' }, h('span', { className: 't' }, ext(n)), h('div', {}, h('b', {}, n)), saver(n))))) : ''; }
 async function ask(back) {
   leave(); show('look', back); let x; put(h('p', { className: 'mid' }, 'Making a fresh code…'));
-  try { x = await invite({ me, back: back ? { pub: unb64(back.pub), fp: unb64(back.fp) } : null, onlink: (l) => { inv = null; met(l); }, onfail: (e) => { if (inv === x && e !== 'cancelled') { jot('Not connected: ' + why(e)); home(why(e)); } } }); } catch (e) { return home(e.message); }
+  try { x = await invite({ me, back: back ? { pub: unb64(back.pub), fp: unb64(back.fp) } : null, onlink: (l) => { inv = null; met(l); }, onfail: (e) => { if (inv === x && e !== 'cancelled') { jot('Not connected: ' + why(e)); home(why(e), e === 'nofind'); } } }); } catch (e) { return home(e.message); }
   inv = x; const page = EXT ? set.page : location.origin + location.pathname, full = page ? page + '#' + x.code : x.code;
   const one = h('div', { className: 'card' }, h('h2', {}, back ? `Scan this with ${back.name}` : '1. Scan this'), h('p', {}, page ? 'With the camera of the phone, or with Vault on another computer.' : 'With Vault on the other computer: press Read a code.'), qr(full), clock(x.until), h('div', { className: 'row c' }, set.strict || back ? '' : copy(full), btn('Cancel', () => home())), page ? '' : h('div', { className: 'note', style: 'margin:14px 0 0' }, h('p', {}, 'Phones need a small web page of yours to open. It has no address yet. ', btn('Set it', settings, 'lnk'))));
   if (back) return put(h('div', { style: 'max-width:460px;margin:auto' }, one, h('p', { className: 'mid', style: 'margin-top:12px' }, 'One scan is enough: these two already know each other. ', btn('Use the normal way', () => ask(), 'lnk'))));
-  put(h('div', { className: 'two' }, one, h('div', { className: 'card' }, h('h2', {}, '2. Read the reply'), h('p', {}, 'The other device then shows a code of its own. Let this one read it.'), ...reader('reply', async (s) => { try { await x.answer(s); put(h('p', { className: 'mid lead' }, 'Reply read. Building the private line…')); } catch (e) { jot('Refused a code: ' + e.message); say(e.message); } }, 'The reply code'))));
+  put(h('div', { className: 'two' }, one, h('div', { className: 'card' }, h('h2', {}, '2. Read the reply'), h('p', {}, 'The other device then shows a code of its own. Let this one read it.'), ...reader('reply', async (s) => { try { await x.answer(s); const tip = h('div'); put(h('p', { className: 'mid lead' }, 'Reply read. Building the private line…'), h('p', { className: 'mid' }, 'Keep Vault open on the other device.'), tip); setTimeout(() => { if (tip.isConnected) tip.replaceChildren(h('div', { className: 'note', style: 'max-width:560px;margin:18px auto 0' }, h('p', {}, 'Still looking, for up to a minute. Meanwhile, check these:'), HELP())); }, 8000); } catch (e) { jot('Refused a code: ' + e.message); say(e.message); } }, 'The reply code'))));
 }
 function read() { leave(); show('look'); put(h('div', { className: 'card', style: 'max-width:560px;margin:auto' }, h('h2', {}, 'Read the code of the other device'), h('p', {}, 'It is on the other screen, after pressing Connect a device.'), ...reader('invite', enter, 'The invitation'), h('div', { className: 'row c', style: 'margin-top:12px' }, btn('Back', () => home())))); }
 async function enter(str) {
   leave(); show('look'); put(h('p', { className: 'mid' }, 'Reading…')); let x;
-  try { x = await join(str, { me, cert, onlink: (l) => { inv = null; met(l); }, onfail: (e) => { if (inv === x && e !== 'cancelled') { jot('Not connected: ' + why(e)); home(why(e)); } } }); } catch (e) { jot('Refused a code: ' + e.message); return home(e.message); }
+  try { x = await join(str, { me, cert, onlink: (l) => { inv = null; met(l); }, onfail: (e) => { if (inv === x && e !== 'cancelled') { jot('Not connected: ' + why(e)); home(why(e), e === 'nofind'); } } }); } catch (e) { jot('Refused a code: ' + e.message); return home(e.message); }
   if (line) return; inv = x; if (x.known) return put(h('p', { className: 'mid lead' }, 'Finding your other device…'), h('div', { className: 'row c' }, btn('Cancel', () => home())));
   put(h('div', { className: 'card', style: 'max-width:480px;margin:auto' }, h('h2', {}, 'Now show this to the other device'), h('p', {}, 'Hold it in front of its camera. The connection starts by itself.'), qr(x.reply), clock(Date.now() + LIFE), h('div', { className: 'row c' }, set.strict ? '' : copy(x.reply), btn('Cancel', () => home()))));
 }
@@ -141,5 +142,9 @@ $('#bSet').onclick = settings; $('#bHist').onclick = history; $('#bSafe').onclic
 const framed = !EXT && window.top !== window.self;
 const start = () => { if (framed) return put(h('p', { className: 'mid lead' }, 'Open Vault in a window of its own.')); const c = location.hash.length > 40 ? strip(location.hash) : ''; if (location.hash) window.history.replaceState(null, '', location.pathname); if (c && !line) enter(c); else if (!line) home(phone && !EXT ? '' : undefined); };
 addEventListener('hashchange', () => { if (location.hash.length > 40) { if (line) { window.history.replaceState(null, '', location.pathname); say('Disconnect first, then scan again.'); } else start(); } });
-if (!EXT && !framed && navigator.serviceWorker && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-start();
+// The phone keeps this page. Look for a newer one first (2.5 seconds at most), so both devices speak the same way.
+async function fresh() {
+  if (EXT || framed || !navigator.serviceWorker || !/^https:$/.test(location.protocol) && location.hostname !== 'localhost') return; const sw = navigator.serviceWorker, had = !!sw.controller, reg = sw.register('sw.js').catch(() => null); if (!had) return;
+  await Promise.race([wait(2500), (async () => { const g = await reg; if (!g) return; await g.update().catch(() => {}); const n = g.installing || g.waiting; if (!n) return; await new Promise((r) => { const f = () => { if (/activated|redundant/.test(n.state)) r(); }; n.addEventListener('statechange', f); f(); }); if (n.state === 'activated') { location.reload(); await wait(9000); } })()]);
+}
+await fresh(); start();
